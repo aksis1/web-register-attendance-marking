@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  font-family: "Lato", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  color: #071424;
+  background: #f7f9fa;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button {
+  font-family: inherit;
+}
+
+.numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle scrollbar for table area */
+.pretty-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.pretty-scroll::-webkit-scrollbar-thumb {
+  background: #dae1e8;
+  border-radius: 9999px;
+}
+.pretty-scroll::-webkit-scrollbar-thumb:hover {
+  background: #7f90a3;
+}
