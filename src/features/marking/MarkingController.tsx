@@ -3,19 +3,32 @@ import { ArrowRight, Calendar, UserRound, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
-import type { AttendanceMap, Labour } from "@/types";
+import type { AttendanceMap, AttendanceRecord, Labour } from "@/types";
+import { attKey } from "@/types";
 import { MarkingDetailPage } from "./MarkingDetailPage";
+import { CellEditorPopover, type CellEditorDraft } from "./CellEditorPopover";
 
 /**
- * APPROACH 1 — "Morph + Detail Page"
+ * HYBRID — "Direct cell editing + opt-in bulk selection"
  *
- * 1. User clicks "Mark attendance" → table enters marking mode:
- *      - checkbox column appears on labours
- *      - date column headers become clickable to select dates
- * 2. A docked panel at the bottom shows counts + Continue CTA.
- * 3. Continue navigates to a full detail page where the user sets
- *    status + hours/OT/remarks/photos per labour (per date tab).
- * 4. "Mark Attendance" commits every record with a status set.
+ *   Default (idle) behaviour
+ *     • Cell hover affordance is always on:
+ *         - empty cell → dashed `+`
+ *         - filled cell → pencil/edit
+ *     • Click a cell → inline popover anchored to the cell.
+ *     • The popover handles P/HD/A + Working hrs + OT + Remarks + Photos.
+ *     • Save commits that single cell. ESC / outside-click / Cancel
+ *       close without saving.
+ *
+ *   Explicit "Mark attendance" CTA
+ *     • Kicks the table into BULK-SELECTING mode:
+ *         - checkbox column on labours
+ *         - checkbox on date column headers
+ *         - bottom selection dock (labours selected + dates)
+ *         - cell hover affordance disabled while in this mode
+ *     • Continue → BULK-DETAILING (full-screen detail page, per-labour
+ *       status + fields, per-date tabs).
+ *     • Cancel at any point returns to IDLE.
  */
 
 export type MarkingControllerProps = {
@@ -25,34 +38,46 @@ export type MarkingControllerProps = {
   onCommit: (next: AttendanceMap) => void;
 };
 
-type Phase = "idle" | "selecting" | "detailing";
+type Phase = "idle" | "bulk-selecting" | "bulk-detailing";
+
+type ActiveCell = { labourId: string; date: string; rect: DOMRect };
+
+const emptyDraft = (): CellEditorDraft => ({
+  status: null,
+  hours: "",
+  ot: "",
+  remarks: "",
+  photos: 0,
+});
 
 export function useMarkingController({
   labours,
-  dates,
+  dates: _dates,
   attendance,
   onCommit,
 }: MarkingControllerProps) {
   const [phase, setPhase] = React.useState<Phase>("idle");
   const [selectedLabours, setSelectedLabours] = React.useState<Set<string>>(new Set());
   const [selectedDates, setSelectedDates] = React.useState<Set<string>>(new Set());
+  const [cell, setCell] = React.useState<ActiveCell | null>(null);
 
-  const reset = () => {
+  // ─── Bulk flow ────────────────────────────────────────────────────────────
+
+  const resetBulk = () => {
     setSelectedLabours(new Set());
     setSelectedDates(new Set());
   };
 
-  const start = () => {
-    reset();
-    setPhase("selecting");
+  const startBulk = () => {
+    setCell(null); // close any open cell popover
+    resetBulk();
+    setPhase("bulk-selecting");
   };
 
-  const cancelAll = () => {
-    reset();
+  const cancelBulk = () => {
+    resetBulk();
     setPhase("idle");
   };
-
-  const backToSelecting = () => setPhase("selecting");
 
   const toggleLabour = (id: string) =>
     setSelectedLabours((s) => {
@@ -82,35 +107,96 @@ export function useMarkingController({
 
   const canContinue = selectedLabours.size > 0 && selectedDates.size > 0;
 
-  const handleCommit = (next: AttendanceMap) => {
+  const handleBulkCommit = (next: AttendanceMap) => {
     onCommit(next);
-    reset();
+    resetBulk();
     setPhase("idle");
   };
 
-  // Selection-phase dock
+  // ─── Cell flow ────────────────────────────────────────────────────────────
+
+  const handleCellClick = (labourId: string, date: string, el: HTMLElement) => {
+    // Only active in idle mode — bulk mode makes cells inert.
+    if (phase !== "idle") return;
+    const rect = el.getBoundingClientRect();
+    setCell({ labourId, date, rect });
+  };
+
+  const labour = cell ? labours.find((l) => l.id === cell.labourId) ?? null : null;
+  const currentRecord = cell ? attendance[attKey(cell.labourId, cell.date)] : undefined;
+
+  const draft: CellEditorDraft = React.useMemo(() => {
+    if (!currentRecord) return emptyDraft();
+    return {
+      status: currentRecord.status,
+      hours: currentRecord.hours?.toString() ?? "",
+      ot: "",
+      remarks: currentRecord.remarks ?? "",
+      photos: currentRecord.photos?.length ?? 0,
+    };
+  }, [currentRecord]);
+
+  const saveCell = (next: CellEditorDraft) => {
+    if (!cell) return;
+    const { labourId, date } = cell;
+    const rec: AttendanceRecord = {
+      labourId,
+      date,
+      status: next.status,
+      hours:
+        Number(next.hours) ||
+        (next.status === "P" ? 8 : next.status === "HD" ? 4 : 0),
+      remarks: next.remarks || undefined,
+      photos: next.photos > 0 ? Array(next.photos).fill("photo.jpg") : undefined,
+    };
+    onCommit({ ...attendance, [attKey(labourId, date)]: rec });
+    setCell(null);
+  };
+
+  const clearCell = () => {
+    if (!cell) return;
+    const next = { ...attendance };
+    delete next[attKey(cell.labourId, cell.date)];
+    onCommit(next);
+    setCell(null);
+  };
+
+  // ─── Rendered nodes ───────────────────────────────────────────────────────
+
   const selectionDock =
-    phase === "selecting" ? (
+    phase === "bulk-selecting" ? (
       <SelectionDock
         labourCount={selectedLabours.size}
         dateCount={selectedDates.size}
-        dates={[...selectedDates].sort()}
-        onContinue={() => setPhase("detailing")}
-        onCancel={cancelAll}
+        onContinue={() => setPhase("bulk-detailing")}
+        onCancel={cancelBulk}
         canContinue={canContinue}
       />
     ) : null;
 
-  // Full-screen detail page
   const detailPage =
-    phase === "detailing" ? (
+    phase === "bulk-detailing" ? (
       <MarkingDetailPage
         dates={[...selectedDates].sort()}
         labours={labours}
         selectedLabourIds={selectedLabours}
         attendance={attendance}
-        onCancel={backToSelecting}
-        onCommit={handleCommit}
+        onCancel={() => setPhase("bulk-selecting")}
+        onCommit={handleBulkCommit}
+      />
+    ) : null;
+
+  const cellPopover =
+    phase === "idle" && cell && labour ? (
+      <CellEditorPopover
+        labour={labour}
+        dateIso={cell.date}
+        anchor={cell.rect}
+        draft={draft}
+        isNew={!currentRecord}
+        onSave={saveCell}
+        onClear={currentRecord ? clearCell : undefined}
+        onClose={() => setCell(null)}
       />
     ) : null;
 
@@ -119,30 +205,39 @@ export function useMarkingController({
       <>
         {selectionDock}
         {detailPage}
+        {cellPopover}
       </>
     ),
-    startMarking: start,
+    startMarking: startBulk,
     isActive: phase !== "idle",
-    selectionEnabled: phase === "selecting",
-    activeLabel: phase === "selecting" ? "Marking…" : "Mark attendance",
-    tableProps:
-      phase === "selecting"
-        ? {
-            selectedLabours,
-            onToggleLabour: toggleLabour,
-            onToggleAll: toggleAll,
-            allSelected,
-            selectedDates,
-            onToggleDate: toggleDate,
-          }
-        : {},
+    selectionEnabled: phase === "bulk-selecting",
+    activeLabel: phase === "bulk-selecting" ? "Marking…" : "Mark attendance",
+    tableProps: ((): Record<string, unknown> => {
+      if (phase === "bulk-selecting") {
+        return {
+          selectedLabours,
+          onToggleLabour: toggleLabour,
+          onToggleAll: toggleAll,
+          allSelected,
+          selectedDates,
+          onToggleDate: toggleDate,
+        };
+      }
+      if (phase === "idle") {
+        return {
+          onCellClick: handleCellClick,
+          activeCell: cell ? { labourId: cell.labourId, date: cell.date } : null,
+          cellCursor: "edit" as const,
+        };
+      }
+      return {};
+    })(),
   };
 }
 
 function SelectionDock(props: {
   labourCount: number;
   dateCount: number;
-  dates: string[];
   onContinue: () => void;
   onCancel: () => void;
   canContinue: boolean;
