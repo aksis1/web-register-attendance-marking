@@ -1,5 +1,6 @@
 import * as React from "react";
-import { cn, formatDate, formatDayOfWeek, isoDate } from "@/lib/utils";
+import { Pencil, Plus } from "lucide-react";
+import { cn, formatDayOfWeek, isoDate } from "@/lib/utils";
 import type { AttendanceMap, Labour } from "@/types";
 import { attKey } from "@/types";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -141,20 +142,56 @@ export function RegisterTable({
                   const isActive =
                     activeCell?.labourId === l.id && activeCell?.date === iso;
                   const clickable = Boolean(onCellClick);
+                  const editMode = cellCursor === "edit" && clickable;
+                  const hasStatus = Boolean(rec?.status);
                   return (
                     <td
                       key={iso}
                       className={cn(
-                        "px-2 text-center align-middle",
+                        "group relative px-2 text-center align-middle",
                         clickable &&
-                          (cellCursor === "edit"
-                            ? "cursor-cell hover:bg-surface-brand/60"
+                          (editMode
+                            ? "cursor-pointer hover:bg-surface-brand/60"
                             : "cursor-pointer hover:bg-surface-sunken"),
                         isActive && "bg-surface-brand ring-2 ring-inset ring-base-brand",
                       )}
                       onClick={(e) => clickable && onCellClick?.(l.id, iso, e.currentTarget)}
                     >
-                      <StatusPill status={rec?.status ?? null} />
+                      <div className="relative inline-flex items-center justify-center">
+                        {editMode ? (
+                          <>
+                            {/* Visible status (or placeholder) — dimmed on hover so the
+                                action icon can take focus */}
+                            <span
+                              className={cn(
+                                "transition-opacity",
+                                !isActive && "group-hover:opacity-0",
+                              )}
+                            >
+                              <StatusPill status={rec?.status ?? null} />
+                            </span>
+                            {/* Hover affordance: edit on filled, + on empty */}
+                            <span
+                              className={cn(
+                                "absolute inset-0 grid place-items-center opacity-0 transition-opacity",
+                                !isActive && "group-hover:opacity-100",
+                              )}
+                            >
+                              {hasStatus ? (
+                                <span className="grid h-7 w-7 place-items-center rounded-full border border-base-brand bg-surface-default text-content-brand shadow-sm">
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </span>
+                              ) : (
+                                <span className="grid h-7 w-7 place-items-center rounded-full border border-dashed border-base-brand bg-surface-default text-content-brand">
+                                  <Plus className="h-4 w-4" />
+                                </span>
+                              )}
+                            </span>
+                          </>
+                        ) : (
+                          <StatusPill status={rec?.status ?? null} />
+                        )}
+                      </div>
                     </td>
                   );
                 })}
