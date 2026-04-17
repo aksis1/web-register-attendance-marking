@@ -68,13 +68,25 @@ export function RegisterTable({
                   key={iso}
                   onClick={() => clickable && onToggleDate?.(iso)}
                   className={cn(
-                    "min-w-[64px] border-b border-stroke-neutral px-2 text-center",
+                    "min-w-[88px] border-b border-stroke-neutral px-3 text-center",
                     clickable && "cursor-pointer select-none hover:bg-surface-raised",
                     selected && "bg-surface-brand text-content-brand",
                   )}
                 >
-                  <div className="text-overline-s uppercase">{formatDayOfWeek(d)}</div>
-                  <div className="text-label-m numeric">{d.getDate()}</div>
+                  <div className="inline-flex items-center justify-center gap-2">
+                    {clickable && (
+                      <span onClick={(e) => e.stopPropagation()}>
+                        <Checkbox
+                          checked={selected ?? false}
+                          onChange={() => onToggleDate?.(iso)}
+                          ariaLabel={`Select ${formatDayOfWeek(d)} ${d.getDate()}`}
+                        />
+                      </span>
+                    )}
+                    <span className="text-label-m numeric">
+                      {formatDayOfWeek(d)}, {d.getDate()}
+                    </span>
+                  </div>
                 </th>
               );
             })}
